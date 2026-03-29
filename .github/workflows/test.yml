@@ -12,7 +12,7 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v6.0.2
 
     - name: Check required secrets
       id: check-secrets
@@ -67,7 +67,7 @@ jobs:
         docker exec backend-dev pytest --cov=apps --cov-report=term-missing --cov-report=xml -v
 
     - name: Upload coverage reports
-      uses: codecov/codecov-action@v4
+      uses: codecov/codecov-action@v6.0.0
       if: steps.check-secrets.outputs.configured == 'true'
       with:
         file: ./coverage.xml
