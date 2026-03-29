@@ -1,0 +1,70 @@
+name: Run Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Fetch secrets from Infisical
+      uses: Infisical/secrets-action@v1
+      with:
+        method: "universal-auth"
+        client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+        client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        project-slug: ${{ secrets.INFISICAL_PROJECT_SLUG }}
+        env-slug: "dev"
+
+    - name: Start development environment
+      run: |
+        docker compose -f docker-compose.dev.yml up -d
+        echo "Waiting for services to be ready..."
+        sleep 25
+
+    - name: Check service health
+      run: |
+        docker compose -f docker-compose.dev.yml ps
+        docker logs backend-dev
+
+    - name: Run migrations
+      run: |
+        docker exec backend-dev python manage.py migrate --noinput
+
+    - name: Lint with ruff
+      run: |
+        docker exec backend-dev ruff check apps/ config/ core/ utils/
+
+    - name: Run tests with coverage
+      run: |
+        docker exec backend-dev pytest --cov=apps --cov-report=term-missing --cov-report=xml -v
+
+    - name: Upload coverage reports
+      uses: codecov/codecov-action@v4
+      if: always()
+      with:
+        file: ./coverage.xml
+        flags: unittests
+        name: codecov-umbrella
+        fail_ci_if_error: false
+
+    - name: Show logs on failure
+      if: failure()
+      run: |
+        echo "=== Backend logs ==="
+        docker logs backend-dev
+        echo "=== Database logs ==="
+        docker logs database-dev
+        echo "=== Nginx logs ==="
+        docker logs webserver-dev
+
+    - name: Stop development environment
+      if: always()
+      run: docker compose -f docker-compose.dev.yml down -v

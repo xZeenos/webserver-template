@@ -1,0 +1,87 @@
+name: Deploy to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "deploy" to confirm deployment to production'
+        required: true
+        default: ''
+  workflow_run:
+    workflows: ["Run Tests"]
+    types:
+      - completed
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Only run if:
+    # 1. Manually confirmed via workflow_dispatch, OR
+    # 2. Tests workflow completed successfully on main
+    if: |
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'deploy') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+
+    environment:
+      name: production
+      url: https://example.com  # TODO: update with your domain
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup SSH
+      run: |
+        mkdir -p ~/.ssh
+        echo "${{ secrets.PRODUCTION_SSH_KEY }}" > ~/.ssh/deploy_key
+        chmod 600 ~/.ssh/deploy_key
+        ssh-keyscan -H ${{ secrets.PRODUCTION_HOST }} >> ~/.ssh/known_hosts
+
+    - name: Deploy to production server
+      env:
+        PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
+        PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
+        PRODUCTION_PATH: ${{ secrets.PRODUCTION_PATH }}
+        REPO_TOKEN: ${{ secrets.REPO_TOKEN }}
+        REPO_URL: ${{ secrets.REPO_URL }}
+      run: |
+        ssh -i ~/.ssh/deploy_key ${PRODUCTION_USER}@${PRODUCTION_HOST} bash -s << ENDSSH
+          set -e
+          cd ${PRODUCTION_PATH}
+
+          echo "=== Pulling latest changes ==="
+          git remote set-url origin https://x-access-token:${REPO_TOKEN}@${REPO_URL}
+          git fetch origin
+          git reset --hard origin/main
+          git remote set-url origin https://${REPO_URL}
+
+          echo "=== Running deployment script ==="
+          chmod +x deploy-prod.sh
+          ./deploy-prod.sh
+        ENDSSH
+
+    - name: Verify deployment
+      env:
+        PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
+        PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
+        PRODUCTION_PATH: ${{ secrets.PRODUCTION_PATH }}
+      run: |
+        ssh -i ~/.ssh/deploy_key ${PRODUCTION_USER}@${PRODUCTION_HOST} << ENDSSH
+          cd ${PRODUCTION_PATH}
+          echo "=== Checking service status ==="
+          docker compose -f docker-compose.prod.yml ps
+          echo "=== Checking API health ==="
+          curl -sf https://example.com/api/v1/health/ || echo "Health check endpoint not available"
+        ENDSSH
+
+    - name: Cleanup
+      if: always()
+      run: rm -f ~/.ssh/deploy_key
+
+    - name: Notify on failure
+      if: failure()
+      run: |
+        echo "Deployment failed! Check the logs and verify the production environment."
+        exit 1

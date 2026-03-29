@@ -1,0 +1,7 @@
+-r requirements.txt
+python-dotenv==1.0.*
+pytest==8.*
+pytest-django==4.*
+pytest-cov==6.*
+pytest-mock==3.*
+ruff==0.9.*

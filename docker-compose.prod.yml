@@ -1,0 +1,148 @@
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  django-api:
+    build: ./django-api
+    container_name: backend
+    restart: unless-stopped
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import socket,http.client; s=socket.socket(socket.AF_UNIX); s.connect('/sockdir/app.sock'); c=http.client.HTTPConnection('localhost'); c.sock=s; c.request('GET','/api/v1/health/'); exit(0 if c.getresponse().status==200 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-app_db}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      APP_API_SECRET_KEY: ${APP_API_SECRET_KEY}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      EMAIL_FROM: ${EMAIL_FROM}
+    volumes:
+      - shared-socket:/sockdir
+    depends_on:
+      - postgres
+      - redis
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+
+  cron-job:
+    container_name: scheduler
+    restart: unless-stopped
+    logging: *default-logging
+    build: ./scheduler
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB:-app_db}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-backups:/var/lib/postgresql/backups
+    depends_on:
+      - postgres
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  redis:
+    container_name: redis
+    restart: unless-stopped
+    logging: *default-logging
+    image: redis:8.0-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    volumes:
+      - redis-data:/data
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  postgres:
+    container_name: database
+    restart: unless-stopped
+    logging: *default-logging
+    image: postgres:16.4-alpine
+    environment:
+      POSTGRES_MULTIPLE_DATABASES: ${POSTGRES_DB:-app_db}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - ./data-store/postgres-data:/var/lib/postgresql/data
+      - postgres-backups:/var/lib/postgresql/backups
+      - ./db_init/multiple-databases.sh:/docker-entrypoint-initdb.d/multiple-databases.sh
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  nginx:
+    container_name: webserver
+    image: jonasal/nginx-certbot:5
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      CERTBOT_EMAIL: ${CERTBOT_EMAIL}
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/user_conf.d
+      - ./nginx/html:/usr/share/nginx/html/
+      - ./nginx/certbot/conf:/etc/letsencrypt/
+      - shared-socket:/sockdir
+    depends_on:
+      - django-api
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  restic:
+    container_name: restic
+    restart: unless-stopped
+    logging: *default-logging
+    build: ./restic
+    hostname: docker
+    environment:
+      B2_ACCOUNT_ID: ${B2_ACCOUNT_ID}
+      B2_ACCOUNT_KEY: ${B2_ACCOUNT_KEY}
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD}
+    volumes:
+      - postgres-backups:/var/lib/postgresql/backups:ro
+    depends_on:
+      - postgres
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+volumes:
+  shared-socket:
+  postgres-backups:
+  redis-data:
