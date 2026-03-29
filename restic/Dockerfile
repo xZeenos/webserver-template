@@ -1,6 +1,6 @@
 FROM restic/restic:0.18.1 AS restic-bin
 
-FROM alpine:3.21
+FROM alpine:3.23
 
 COPY --from=restic-bin /usr/bin/restic /usr/bin/restic
 
