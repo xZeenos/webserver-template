@@ -32,7 +32,23 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
+    - name: Check required secrets
+      id: check-secrets
+      env:
+        SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+        HOST: ${{ secrets.PRODUCTION_HOST }}
+        USER: ${{ secrets.PRODUCTION_USER }}
+        PATH_VAR: ${{ secrets.PRODUCTION_PATH }}
+      run: |
+        if [ -z "$SSH_KEY" ] || [ -z "$HOST" ] || [ -z "$USER" ] || [ -z "$PATH_VAR" ]; then
+          echo "configured=false" >> $GITHUB_OUTPUT
+          echo "::warning::Deployment secrets (PRODUCTION_SSH_KEY, PRODUCTION_HOST, PRODUCTION_USER, PRODUCTION_PATH) are not configured. Skipping deployment. See the README for setup instructions."
+        else
+          echo "configured=true" >> $GITHUB_OUTPUT
+        fi
+
     - name: Setup SSH
+      if: steps.check-secrets.outputs.configured == 'true'
       run: |
         mkdir -p ~/.ssh
         echo "${{ secrets.PRODUCTION_SSH_KEY }}" > ~/.ssh/deploy_key
@@ -40,6 +56,7 @@ jobs:
         ssh-keyscan -H ${{ secrets.PRODUCTION_HOST }} >> ~/.ssh/known_hosts
 
     - name: Deploy to production server
+      if: steps.check-secrets.outputs.configured == 'true'
       env:
         PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
         PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
@@ -63,6 +80,7 @@ jobs:
         ENDSSH
 
     - name: Verify deployment
+      if: steps.check-secrets.outputs.configured == 'true'
       env:
         PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
         PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
@@ -81,7 +99,7 @@ jobs:
       run: rm -f ~/.ssh/deploy_key
 
     - name: Notify on failure
-      if: failure()
+      if: steps.check-secrets.outputs.configured == 'true' && failure()
       run: |
         echo "Deployment failed! Check the logs and verify the production environment."
         exit 1

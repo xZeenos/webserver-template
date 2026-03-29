@@ -14,7 +14,22 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
+    - name: Check required secrets
+      id: check-secrets
+      env:
+        CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+        CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        PROJECT_SLUG: ${{ secrets.INFISICAL_PROJECT_SLUG }}
+      run: |
+        if [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ] || [ -z "$PROJECT_SLUG" ]; then
+          echo "configured=false" >> $GITHUB_OUTPUT
+          echo "::warning::Infisical secrets (INFISICAL_CLIENT_ID, INFISICAL_CLIENT_SECRET, INFISICAL_PROJECT_SLUG) are not configured. Skipping CI pipeline. See the README for setup instructions."
+        else
+          echo "configured=true" >> $GITHUB_OUTPUT
+        fi
+
     - name: Fetch secrets from Infisical
+      if: steps.check-secrets.outputs.configured == 'true'
       uses: Infisical/secrets-action@v1.0.15
       with:
         method: "universal"
@@ -24,31 +39,36 @@ jobs:
         env-slug: "dev"
 
     - name: Start development environment
+      if: steps.check-secrets.outputs.configured == 'true'
       run: |
         docker compose -f docker-compose.dev.yml up -d
         echo "Waiting for services to be ready..."
         sleep 25
 
     - name: Check service health
+      if: steps.check-secrets.outputs.configured == 'true'
       run: |
         docker compose -f docker-compose.dev.yml ps
         docker logs backend-dev
 
     - name: Run migrations
+      if: steps.check-secrets.outputs.configured == 'true'
       run: |
         docker exec backend-dev python manage.py migrate --noinput
 
     - name: Lint with ruff
+      if: steps.check-secrets.outputs.configured == 'true'
       run: |
         docker exec backend-dev ruff check apps/ config/ core/ utils/
 
     - name: Run tests with coverage
+      if: steps.check-secrets.outputs.configured == 'true'
       run: |
         docker exec backend-dev pytest --cov=apps --cov-report=term-missing --cov-report=xml -v
 
     - name: Upload coverage reports
       uses: codecov/codecov-action@v4
-      if: always()
+      if: steps.check-secrets.outputs.configured == 'true'
       with:
         file: ./coverage.xml
         flags: unittests
@@ -56,7 +76,7 @@ jobs:
         fail_ci_if_error: false
 
     - name: Show logs on failure
-      if: failure()
+      if: steps.check-secrets.outputs.configured == 'true' && failure()
       run: |
         echo "=== Backend logs ==="
         docker logs backend-dev
@@ -66,5 +86,5 @@ jobs:
         docker logs webserver-dev
 
     - name: Stop development environment
-      if: always()
+      if: steps.check-secrets.outputs.configured == 'true' && always()
       run: docker compose -f docker-compose.dev.yml down -v
