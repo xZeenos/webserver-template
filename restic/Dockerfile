@@ -1,4 +1,4 @@
-FROM restic/restic:0.18.1 AS restic-bin
+FROM restic/restic:0.19.0 AS restic-bin
 
 FROM alpine:3.21
 
