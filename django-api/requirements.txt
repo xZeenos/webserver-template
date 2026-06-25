@@ -7,6 +7,6 @@ psycopg[binary]==3.2.*
 redis==5.2.*
 argon2-cffi==23.1.*
 gunicorn==23.*
-uvicorn[standard]==0.34.*
+uvicorn[standard]==0.42.*
 structlog==25.*
 whitenoise[brotli]==6.*
